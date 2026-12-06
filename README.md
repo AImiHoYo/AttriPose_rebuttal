@@ -1,78 +1,49 @@
-# AttriPose — ICASSP 2027 Rebuttal Supplementary Materials
+# AttriPose (ICASSP 2027, #16696) — Rebuttal Supplementary Materials
 
-**Paper #16696**: *AttriPose: From Attributes to Keypoints for Efficient Cross-Species Animal Pose Estimation*
-
-This repository provides detailed reproducibility specifications, mathematical clarifications, and extended experimental results accompanying our ICASSP 2027 rebuttal.
+This repository hosts extended experimental results and reproducibility details for our ICASSP 2027 rebuttal. *(Full 3-split experiment tables are being updated as retraining finishes; mathematical & reproducibility clarifications are finalized below.)*
 
 ---
 
-## Mathematical Clarifications & Reproducibility Details (Eq. 6–9)
+## Mathematical & Reproducibility Clarifications (Eq. 6–9)
 
-*Addresses Reviewer `58BC` (Weakness 3) and Reviewer `3F34` (Weakness 2).*
+### Summary at a Glance
 
-### 1. Eq. (6): Pose Loss Visibility Weighting & Text–Code Alignment
-
-In Eq. (6), the square brackets already apply the visibility weight $v_k$ to **both** the $X$- and $Y$-coordinate KL divergence terms:
-
-$$\mathcal{L}_{\text{pose}} = \frac{1}{K}\sum_{k=1}^{K} v_k \left[\mathcal{D}_{\text{KL}}(T_{x,k} \parallel \hat{P}_{x,k}) + \mathcal{D}_{\text{KL}}(T_{y,k} \parallel \hat{P}_{y,k})\right]$$
-
-- **Binary visibility weight**: In the final training implementation, $v_k \in \{0, 1\}$, where $v_k = 1$ for valid annotated in-crop joints ($v_{\text{raw}} \in \{1, 2\}$) and $v_k = 0$ for unlabeled ($v_{\text{raw}} = 0$) or out-of-frame joints.
-- **Correction of legacy text in Section 2.4**: The two sentences at the end of Section 2.4 describing synthetic paw patching ($p = 0.20$), a $0.25:1.0$ positive-to-negative weight ratio in $\mathcal{L}_{\text{cond}}$, and a $0.6$ loss weight for patched joints in $\mathcal{L}_{\text{pose}}$ were leftover text from an earlier prototype. Our final training code strictly follows Eq. (6) (binary $v_k \in \{0, 1\}$, without a $0.6$ weight) and Eq. (9) (unweighted masked BCE, without synthetic label modification). We will remove those two legacy sentences in the revised manuscript so that the text, equations, and code are 100% consistent.
+| Item | Reviewers | Direct Clarification | Camera-Ready Action |
+| :--- | :---: | :--- | :--- |
+| **Eq. (6) X/Y weighting** | `3F34` | Square brackets already weight **both** X and Y KL terms by `v_k`. | No math change needed. |
+| **Eq. (6) binary `v_k` vs. `0.6` weight** | `58BC` | Final code uses binary `v_k ∈ {0, 1}` (no `0.6` weight, no `p=0.20` paw patching, no `0.25:1.0` BCE ratio). | Remove the two outdated prototype sentences at the end of Sec. 2.4. |
+| **Eq. (7) `M_CLIP` & temperature `τ`** | `58BC`, `3F34` | `τ = 0.07` is used offline to build `M_CLIP` via row-wise softmax (nonnegative, row-sum = 1); training logits use standard softmax (`τ = 1.0`). | Update Eq. (7) to remove `/ τ` on student logits and note `τ = 0.07` for `M_CLIP`. |
+| **Eq. (9) logits vs. probabilities** | `3F34` | Condition head outputs raw **logits** `v̂ ∈ R^17` supervised by `BCEWithLogitsLoss`; probabilities are `σ(v̂) ∈ [0, 1]^17`. | Unify notation in Sec. 2.2 (`v̂` for logits, `σ(v̂)` for probabilities). |
 
 ---
 
-### 2. Eq. (7): Construction & Normalization of the CLIP Soft-Label Matrix $M_{\text{CLIP}}$
+### Details 1: `M_CLIP` Construction (Eq. 7)
 
-To encode taxonomic similarity across the 54 AP-10K species, $M_{\text{CLIP}} \in \mathbb{R}^{54 \times 54}$ is constructed offline as follows:
+- **Backbone**: `openai/clip-vit-base-patch32` (ViT-B/32, 512-d text embeddings).
+- **Prompts** (for each of the 54 AP-10K species):
+  - Species: `"a photo of a {species}"`
+  - Family: `"a photo of an animal in the family {family}"`
+  - Order: `"a photo of an animal in the order {order}"`
+- **Normalization**: L2-normalize each level (`e_s, e_f, e_o`), fuse with `alpha = beta = 1.0`, re-normalize, then apply row-wise softmax with `tau = 0.07`:
 
-- **CLIP Backbone**: `openai/clip-vit-base-patch32` (ViT-B/32, 512-dimensional text embeddings).
-- **Three-Level Taxonomic Prompt Templates**: For each species, we extract text embeddings at three taxonomic levels:
-  - **Species**: `"a photo of a {species}"`
-  - **Family**: `"a photo of an animal in the family {family}"`
-  - **Order**: `"a photo of an animal in the order {order}"`
-- **Hierarchical Fusion & Normalization**: Each level's embedding is $L_2$-normalized ($e_s, e_f, e_o$), combined with equal weights ($\alpha = 1.0, \beta = 1.0$), and $L_2$-normalized again:
-
-$$\tilde{e} = \text{normalize}\!\left(e_s + \alpha e_f + \beta e_o\right) \in \mathbb{R}^{54 \times 512}$$
-
-- **Nonnegative Normalized Soft-Label Matrix**: We compute the pairwise cosine similarity matrix $\tilde{e}\tilde{e}^\top$ and apply a row-wise softmax with temperature $\tau = 0.07$, guaranteeing nonnegativity and unit row sums:
-
-$$M_{\text{CLIP}} = \text{softmax}\!\left(\frac{\tilde{e}\tilde{e}^\top}{\tau},\; \text{dim}=-1\right) \in \mathbb{R}^{54 \times 54}, \quad \tau = 0.07$$
-
-- **Training-Time Temperature Clarification**: Temperature $\tau = 0.07$ is applied offline during $M_{\text{CLIP}}$ construction. During training, student species logits $z \in \mathbb{R}^{54}$ use standard log-softmax ($\tau = 1.0$):
-
-$$\mathcal{L}_{\text{species}} = -\sum_{c=1}^{54} M_{\text{CLIP}}(y, c)\,\log\!\left(\frac{\exp(z_c)}{\sum_{j=1}^{54}\exp(z_j)}\right)$$
-
-We will update Eq. (7) in the revised manuscript to reflect this explicitly.
+```python
+e = F.normalize(e_s + e_f + e_o, dim=-1)          # [54, 512]
+M_CLIP = F.softmax((e @ e.T) / 0.07, dim=-1)      # [54, 54], nonnegative, row-sum = 1
+```
 
 ---
 
-### 3. Eq. (8): All 7 Anatomical Morphology Ratios & Degenerate Reference Handling
+### Details 2: All 7 Morphology Ratios & Degenerate Handling (Eq. 8)
 
-- **Reference Scale**: Computed in original image coordinates as the Euclidean distance between `neck` (AP-10K 0-based index `3`) and `root_of_tail` (index `4`):
+- **Reference scale** (original image coordinates): `scale = ||p_3 - p_4||_2` (`neck = 3`, `root_of_tail = 4`, 0-based AP-10K IDs).
+- **Degenerate / missing rule**: If `neck (3)` or `root_of_tail (4)` is invisible (`v <= 0`) or `scale < 1e-6`, all 7 targets and masks are set to `0`. Otherwise, any ratio with a missing endpoint is individually masked out (`m_j = 0`). Predictions use `Softplus(y_hat) + 1e-6`, targets are clamped to `>= 1e-6`, and loss is log-space Smooth L1 over valid masks.
 
-$$\text{scale} = \|p_{3} - p_{4}\|_2$$
-
-- **Complete 7 Morphology Ratio Endpoint Pairs** (each numerator is divided by $\text{scale}$):
-
-| Index | Ratio Name | Numerator Definition (0-based AP-10K Keypoint IDs) | Required Visible Joints ($v_{\text{raw}} > 0$) |
-| :---: | :--- | :--- | :--- |
-| `0` | Eye-to-Nose | $\left\|\tfrac{1}{2}(p_{0} + p_{1}) - p_{2}\right\|_2$ (midpoint of `left_eye`, `right_eye` to `nose`) | `0, 1, 2` |
-| `1` | Nose-to-Neck | $\|p_{2} - p_{3}\|_2$ (`nose` to `neck`) | `2, 3` |
-| `2` | Shoulder Width | $\|p_{5} - p_{8}\|_2$ (`left_shoulder` to `right_shoulder`) | `5, 8` |
-| `3` | Hip Width | $\|p_{11} - p_{14}\|_2$ (`left_hip` to `right_hip`) | `11, 14` |
-| `4` | Forelimb Length | Mean of visible polyline lengths: left $d(5,6)+d(6,7)$ (`L_shoulder→L_elbow→L_front_paw`) and right $d(8,9)+d(9,10)$ (`R_shoulder→R_elbow→R_front_paw`) | At least one complete side (`5,6,7` or `8,9,10`) |
-| `5` | Hindlimb Length | Mean of visible polyline lengths: left $d(11,12)+d(12,13)$ (`L_hip→L_knee→L_back_paw`) and right $d(14,15)+d(15,16)$ (`R_hip→R_knee→R_back_paw`) | At least one complete side (`11,12,13` or `14,15,16`) |
-| `6` | Torso Length | $\left\|\tfrac{1}{2}(p_{5} + p_{8}) - \tfrac{1}{2}(p_{11} + p_{14})\right\|_2$ (shoulder midpoint to hip midpoint) | `5, 8, 11, 14` |
-
-- **Missing / Degenerate Reference Handling**:
-  - If either `neck (3)` or `root_of_tail (4)` is unlabeled ($v_{\text{raw}} \le 0$), or if $\text{scale} < 10^{-6}$, all 7 morphology targets and validity masks are set to zero ($r^*_j = 0, m_j = 0$ for all $j \in \{0,\dots,6\}$).
-  - When the reference scale is valid, if any required keypoint for ratio $j$ is missing ($v_{\text{raw}} \le 0$), only that entry is masked out ($r^*_j = 0, m_j = 0$).
-- **Log-Space Smooth L1 Mapping**: Predictions pass through $\hat{r} = \text{Softplus}(\hat{y}) + 10^{-6}$ and ground-truth ratios are clamped to $\ge 10^{-6}$ before taking the natural logarithm and applying masked Smooth L1 loss (Eq. 8).
-
----
-
-### 4. Eq. (9): Visibility Prediction Logits vs. Probabilities
-
-- The condition head (`nn.Linear(d, 17)`) outputs unconstrained **raw logits** $\hat{v} \in \mathbb{R}^{17}$.
-- During training, $\mathcal{L}_{\text{cond}}$ is computed via `F.binary_cross_entropy_with_logits` (which applies the Sigmoid function internally, matching Eq. 9) with binary targets $v_k^* = \mathbb{I}(v_{\text{raw},k} \ge 2 \wedge \text{in\_crop})$ and validity masks $w_k = \mathbb{I}(v_{\text{raw},k} \ge 1 \wedge \text{in\_crop})$.
-- Predicted visibility probabilities are $\sigma(\hat{v}) \in [0, 1]^{17}$. We will unify the notation in Section 2.2 of the revised manuscript to distinguish logits $\hat{v}$ from probabilities $\sigma(\hat{v})$.
+| ID | Ratio | Definition (0-based AP-10K Keypoints, divided by `scale`) | Visibility Rule |
+| :-: | :--- | :--- | :--- |
+| 0 | Eye–Nose | Dist from midpoint(`0` L-eye, `1` R-eye) to `2` nose | `0, 1, 2` visible |
+| 1 | Nose–Neck | Dist(`2` nose, `3` neck) | `2, 3` visible |
+| 2 | Shoulder width | Dist(`5` L-shoulder, `8` R-shoulder) | `5, 8` visible |
+| 3 | Hip width | Dist(`11` L-hip, `14` R-hip) | `11, 14` visible |
+| 4 | Forelimb length | Mean of visible sides: `d(5,6)+d(6,7)` (L) and `d(8,9)+d(9,10)` (R) | ≥1 full side visible |
+| 5 | Hindlimb length | Mean of visible sides: `d(11,12)+d(12,13)` (L) and `d(14,15)+d(15,16)` (R) | ≥1 full side visible |
+| 6 | Torso length | Dist from midpoint(`5, 8` shoulders) to midpoint(`11, 14` hips) | `5, 8, 11, 14` visible |
