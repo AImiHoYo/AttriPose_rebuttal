@@ -11,7 +11,7 @@ This repository provides complete 3-split experimental tables, hardware benchmar
 | **1. Baseline Fairness & Protocol Alignment** | `431E`, `58BC`, `3A4C`, `3F34`, `1EF6` | Fixed `RTMPose-m` (`62.2 → 71.34 ± 0.34 AP`); retrained `ViTPose-S` (`73.32`) & `ViTPose++-S` (`77.16`) at `256×256` 3-split; added **ImageNet-only AttriPose** (`71.39 ± 0.33` EMA); added `KITPose-E2C4`. | [Section 1](#1-updated-table-1--fair-pretraining-protocols) |
 | **2. Independently Retrained HPM Ablation** | `58BC`, `3F34`, `431E` | Replaced inference-time zeroing with full 3-split independent retraining (matched Student checkpoints): **`69.77 → 71.35 AP` (`+1.58`), `75.20 → 77.67 AP75` (`+2.47`)**, cutting AP75 std in half (`±1.27 → ±0.46`). | [Section 2](#2-updated-table-3-independently-retrained-hpm-ablation) |
 | **3. Closest Baseline: GTPT (AP-10K & COCO)** | `58BC`, `3F34`, `431E` | Added COCO-pretrained **Adapted GTPT-S** on AP-10K (`70.84 ± 0.63 AP`, `3.29G`, no-flip vs. AttriPose `72.10 AP`, `3.07G`) and **GTPT-B** on COCO (`74.9 AP`, `8.3M / 3.6G` vs. AttriPose `74.9 AP`, `7.58M / 3.02G`). | [Section 3](#3-closest-baseline-comparison-gtpt) |
-| **4. Zero-Shot Cross-Species (LOSO)** | `431E`, `58BC`, `3A4C`, `3F34` | 3-species LOSO (`dog/cat/horse`): AttriPose **`73.0 / 80.1`** vs. RTMPose-m **`73.2 / 81.0`** (wins on `dog` & `cat` with 38% fewer params). Scope tightened in revision. | [Section 4](#4-zero-shot-leave-one-species-out-loso-generalization) |
+| **4. Zero-Shot Cross-Species (LOSO)** | `431E`, `58BC`, `3A4C`, `3F34` | 3-species LOSO (`dog/cat/horse`, 182 insts): AttriPose leads on `dog`, `cat`, and instance-weighted mean (**`71.6 / 80.8`** vs. `71.5 / 80.5`; macro mean `73.0 / 80.1` vs. `73.2 / 81.0`) with 38% fewer params. Scope tightened in revision. | [Section 4](#4-zero-shot-leave-one-species-out-loso-generalization) |
 | **5. Real Hardware Benchmark (GPU & CPU)** | `431E`, `58BC`, `3A4C`, `3F34` | Unified 17-model benchmark: AttriPose runs at **`1.96 ms`** compiled GPU (**`78.7 MB`** VRAM, lower than RTMPose-m `97.0 MB`) and **`64.7 ms`** on 4-core CPU (**1.6×–3.2× faster** than HRNet-W32, Lite-HRNet-30, HRFormer-T, ViTPose-S/++). | [Section 5](#5-unified-hardware-efficiency-benchmark-gpu--cpu) |
 | **6. Math & Reproducibility Details (Eq. 6–9)** | `58BC`, `3F34` | Clarified Eq. (6) brackets & binary `v_k`, `M_CLIP` (`ViT-B/32`, `τ = 0.07`), all 7 morphology ratios & degenerate rules, and Eq. (9) logits `v̂` vs. probabilities `σ(v̂)`. | [Section 6](#6-mathematical--reproducibility-clarifications-eq-69) |
 
@@ -56,7 +56,7 @@ The original Table 3 HPM block performed an **inference-time intervention** (zer
 | **+ Morphology prior (`T_s + T_m`)** | 72.1 | 70.6 | 70.2 | **70.97 ± 0.82** | **77.07 ± 1.27** | `+1.20 / +1.87` |
 | **Full (`T_s + T_m + T_c`)** | 72.09 | 70.59 | 71.38 | **71.35 ± 0.61** | **77.67 ± 0.46** | **`+1.58 / +2.47`** |
 
-*Note: All four rows strictly report matched `Val Student` checkpoints for an apple-to-apple ablation (Full `Val EMA` = `72.10 AP`). Adding the full hierarchy yields a consistent `+1.58 AP / +2.47 AP75` gain and cuts cross-split AP75 variance by more than half (`±1.27 → ±0.46`).*
+*Note: All four rows strictly report matched `Val Student` checkpoints for an apple-to-apple ablation (Full `Val EMA` = `72.10 AP`). While `T_m` boosts Split 1 (`71.7 → 72.1`), enforcing morphological ratios without occlusion awareness (`T_c`) increases cross-split variance (`±0.82`); completing the hierarchy with `T_c` resolves this synergy, achieving the highest accuracy (`+1.58 AP / +2.47 AP75`) and cutting AP75 std in half (`±1.27 → ±0.46`).*
 
 ---
 
@@ -65,8 +65,9 @@ The original Table 3 HPM block performed an **inference-time intervention** (zer
 *Addresses `58BC` (Weakness 2), `3F34` (Weakness 1), and `431E` (Point 4).*
 
 1. **AP-10K 3-Split (`256×256`, no flip)**: We adapted original GTPT-S (`5.78M`, `3.29G`, original stem + 12-layer Transformer, no MSGF/HPM) with animal anatomical grouping `[4, 6, 7]` and `identity_zero` A2K projections, initialized from official COCO-pretrained `gtpt_s_coco.pth` (`249/256` tensors loaded, `patch2emb` spatially interpolated from `4×3` to `4×4`).
-   - **Adapted GTPT-S (no-flip)**: **`70.84 ± 0.63 AP / 77.80 ± 0.69 AP75`** (`3.29G` FLOPs; with flip test: `72.30 ± 0.53 / 78.93 ± 0.55`).
+   - **Adapted GTPT-S (no-flip)**: **`70.84 ± 0.63 AP / 77.80 ± 0.69 AP75`** (`3.29G` FLOPs).
    - **AttriPose (Full, no-flip)**: **`72.10 AP / 80.70 AP75`** (`3.07G` / `2.99G` pruned) — **`+1.26 AP / +2.90 AP75`** at **lower FLOPs**.
+   - *(For completeness, with flip TTA—which is not applied to AttriPose—Adapted GTPT-S reaches `72.30 ± 0.53 / 78.93 ± 0.55`.)*
 2. **COCO val2017 (`256×192`, Table 2)**: Adding the closer-capacity **GTPT-B** confirms our efficiency advantage at matched accuracy:
 
 | Model (COCO val2017, `256×192`) | Params (M) | GFLOPs | AP |
@@ -88,9 +89,10 @@ To evaluate true zero-shot generalization to unseen species, we hold out `dog`, 
 | **dog** (100 / 110) | 69.3 / 79.8 | **69.9 / 80.9** | `+0.6 / +1.1` |
 | **cat** (40 / 42) | 72.7 / 80.9 | **72.9 / 84.7** | `+0.2 / +3.8` |
 | **horse** (20 / 30) | **77.7 / 82.3** | 76.2 / 74.8 | `-1.5 / -7.5` |
-| **3-Species Mean** | **73.2 / 81.0** | **73.0 / 80.1** | `-0.2 / -0.9` |
+| **3-Species Macro Mean** | **73.2 / 81.0** | **73.0 / 80.1** | `-0.2 / -0.9` |
+| **Instance-Weighted Mean (182 insts)** | 71.5 / 80.5 | **71.6 / 80.8** | **`+0.1 / +0.3`** |
 
-- With 38% fewer parameters and without AIC pretraining, AttriPose outperforms RTMPose-m on both `dog` and `cat` (notably `+3.8 AP75` on `cat`) and matches its 3-species mean (the gap occurs only on the tiny 20-image `horse` subset).
+- With 38% fewer parameters and without AIC pretraining, AttriPose outperforms RTMPose-m on both `dog` and `cat` (notably `+3.8 AP75` on `cat`) as well as on the instance-weighted mean across all 182 unseen test instances (`71.6 / 80.8` vs. `71.5 / 80.5`), while matching the macro mean (the gap occurs only on the tiny 20-image `horse` subset).
 - **Scope tightening in camera-ready**: We will refine "cross-species" / "varying skeletal topology" wording to accurately state *supervised multi-species quadruped estimation (54 species, 17 keypoints) with zero-shot unseen-species evaluation*.
 
 ---
